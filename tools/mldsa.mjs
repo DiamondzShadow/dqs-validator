@@ -3,7 +3,8 @@
 //   node mldsa.mjs pk   <seedHex32>            -> 0x<1312-byte public key>
 //   node mldsa.mjs blob <seedHex32>            -> 0x<20,545-byte prepared key blob>
 //   node mldsa.mjs sign <seedHex32> <msgHex>   -> 0x<2420-byte signature>
-// Test-only: keys come from a fixed seed. Real keys live in the DQS vault.
+// Test and testnet only. Pass env:NAME instead of a seed to keep it out of argv.
+// Real keys live in the DQS vault.
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -13,7 +14,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const hex = (u8) => '0x' + Buffer.from(u8).toString('hex');
 const bytes = (h) => Uint8Array.from(Buffer.from(h.replace(/^0x/, ''), 'hex'));
 
-const [cmd, seedHex, msgHex] = process.argv.slice(2);
+const [cmd, seedArg, msgHex] = process.argv.slice(2);
+// "env:NAME" reads the seed from an environment variable instead of argv.
+const seedHex = seedArg.startsWith('env:') ? process.env[seedArg.slice(4)] ?? '' : seedArg;
 const seed = bytes(seedHex);
 if (seed.length !== 32) throw new Error('seed must be 32 bytes');
 const { publicKey, secretKey } = ml_dsa44.keygen(seed);

@@ -6,7 +6,7 @@ pragma solidity ^0.8.25;
 // Idempotent: anything already deployed at its predicted address is checked and reused.
 //
 //   forge script script/Deploy.s.sol --rpc-url $RPC_URL                         # dry run
-//   forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --private-key $PRIVATE_KEY
+//   forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast   # key from $PRIVATE_KEY env, never argv
 //
 // UNAUDITED. Testnets only until the audit is done.
 
@@ -29,7 +29,7 @@ contract Deploy is Script {
             vm.parseBytes(string.concat("0x", vm.readFile("lib/evm-ml-dsa-verifier/helpers/f1600_170.hex")));
         require(keccak256(runtime) == F1600_CODEHASH, "helper runtime does not match the pinned hash");
 
-        vm.startBroadcast();
+        vm.startBroadcast(vm.envUint("PRIVATE_KEY"));
         helper = _create2(rawCodeInitcode(runtime));
         require(helper.codehash == F1600_CODEHASH, "helper code hash mismatch");
 

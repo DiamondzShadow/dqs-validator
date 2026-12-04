@@ -7,7 +7,7 @@ pragma solidity ^0.8.25;
 //
 //   node tools/register-key.mjs --seed-file seed.hex > key.json   # offline, chmod 600, never commit
 //   PK_BLOB_HEX=$(jq -r .blob key.json) PK_BLOB_CODEHASH=$(jq -r .blobCodehash key.json) \
-//     forge script script/DeployPkBlob.s.sol --rpc-url $RPC_URL [--broadcast --private-key $PRIVATE_KEY]
+//     forge script script/DeployPkBlob.s.sol --rpc-url $RPC_URL [--broadcast   # key from $PRIVATE_KEY env, never argv]
 //
 // Pass the printed address and code hash to DQSValidator.onInstall / setPqKey.
 
@@ -28,7 +28,7 @@ contract DeployPkBlob is Script {
         blob = vm.computeCreate2Address(salt, keccak256(initcode), CREATE2_DEPLOYER);
 
         if (blob.code.length == 0) {
-            vm.startBroadcast();
+            vm.startBroadcast(vm.envUint("PRIVATE_KEY"));
             (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, initcode));
             vm.stopBroadcast();
             require(ok, "CREATE2 deploy failed");

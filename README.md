@@ -74,10 +74,14 @@ The CREATE2 deployer gives the same addresses on every chain:
 
 ```bash
 forge script script/Deploy.s.sol --rpc-url $RPC_URL                       # dry run
-forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --private-key $PRIVATE_KEY
+forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --slow --gas-estimate-multiplier 200
 # per key, after tools/register-key.mjs:
 PK_BLOB_HEX=... PK_BLOB_CODEHASH=... forge script script/DeployPkBlob.s.sol --rpc-url $RPC_URL [--broadcast ...]
+# live check on a testnet (Kernel account + one user operation):
+forge script script/Smoke.s.sol --rpc-url $RPC_URL --broadcast --slow --gas-estimate-multiplier 200
 ```
+
+Scripts read the deployer key from `$PRIVATE_KEY` in the environment, never from argv.
 
 Dry runs pass on Arbitrum Sepolia (about 15.9M gas) and Robinhood Chain testnet (about 15.7M gas). The addresses above change only if the code or compiler settings change (no source metadata is embedded).
 
@@ -91,7 +95,7 @@ Dry runs pass on Arbitrum Sepolia (about 15.9M gas) and Robinhood Chain testnet 
 
 ## Open items before a pilot
 
-- Testnet deploy on Arbitrum Sepolia and Robinhood Chain testnet, then a live user operation on each.
+- Live on Arbitrum Sepolia and Robinhood Chain testnet with a working user operation on each (see `docs/DEPLOYMENTS.md`). Next: run it through ZeroDev's bundler instead of self-bundling.
 - Check that ZeroDev's bundler accepts the ~1.3M verification gas and the validation storage access (ERC-7562).
 - Lockdown covers operations that go through DQS only. Accounts with other validators or session keys should not let them call DQS configuration, and need their own lock.
 - Retired keys are tracked per account. A key used by one account and then reused by a different account is not caught on-chain; the signing tool must never reuse a derivation index across accounts.
