@@ -7,6 +7,8 @@
 
 It runs on ZeroDev Kernel accounts today and is built to run on Safe through the ERC-7579 adapter.
 
+> **Read first:** [Litepaper](docs/LITEPAPER.md) · [Whitepaper](docs/WHITEPAPER.md) · [Deployments](docs/DEPLOYMENTS.md)
+
 > **Status: UNAUDITED research code.** It depends on the Fireblocks Labs ML-DSA-44 verifier, which is also unaudited. Do not hold real funds behind it until both are audited.
 
 ## How it works
@@ -95,10 +97,14 @@ Dry runs pass on Arbitrum Sepolia (about 15.9M gas) and Robinhood Chain testnet 
 
 ## Open items before a pilot
 
-- Live on Arbitrum Sepolia and Robinhood Chain testnet with a working user operation on each (see `docs/DEPLOYMENTS.md`). Next: run it through ZeroDev's bundler instead of self-bundling.
+- Live on Arbitrum Sepolia and Robinhood Chain testnet with a working user operation on each (see `docs/DEPLOYMENTS.md`). Next: run it through a third-party bundler (`tools/bundler-smoke.mjs` takes any v0.7 bundler URL; ZeroDev pending a project ID).
 - Check that ZeroDev's bundler accepts the ~1.3M verification gas and the validation storage access (ERC-7562).
 - Lockdown covers operations that go through DQS only. Accounts with other validators or session keys should not let them call DQS configuration, and need their own lock.
 - Retired keys are tracked per account. A key used by one account and then reused by a different account is not caught on-chain; the signing tool must never reuse a derivation index across accounts.
 - A guardian that keeps cancelling can hold an account locked. Pick a guardian the owner controls; on Safe, the owners can still remove the module through a normal Safe transaction.
 - Vault: generate keys from a stored seed so they pass the complete registration check.
 - Audit (planned through the Arbitrum Security Program).
+
+## License
+
+MIT. See [LICENSE](LICENSE). The pinned ML-DSA verifier is MIT (Fireblocks Ltd.).
