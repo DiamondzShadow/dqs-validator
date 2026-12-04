@@ -81,7 +81,8 @@ contract KernelIntegrationTest is Test {
     function _op(uint256 value, uint256 cur, uint256 nxt) internal returns (PackedUserOperation memory op) {
         op.sender = account;
         op.nonce = ep.getNonce(account, 0); // key 0 = root validator, default mode
-        op.callData = abi.encodeCall(Kernel.execute, (ExecMode.wrap(bytes32(0)), ExecLib.encodeSingle(recipient, value, "")));
+        op.callData =
+            abi.encodeCall(Kernel.execute, (ExecMode.wrap(bytes32(0)), ExecLib.encodeSingle(recipient, value, "")));
         op.accountGasLimits = bytes32((uint256(2_000_000) << 128) | uint256(200_000));
         op.preVerificationGas = 100_000;
         op.gasFees = bytes32((uint256(1 gwei) << 128) | uint256(1 gwei));
@@ -131,7 +132,9 @@ contract KernelIntegrationTest is Test {
 
         bytes32 d = dqs.unlockDigest(account, _addr(1), guardian);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(_key(0), d);
-        dqs.requestUnlock(account, _addr(1), guardian, abi.encodePacked(r, s, v), _ffi("sign", vm.toString(abi.encodePacked(d))));
+        dqs.requestUnlock(
+            account, _addr(1), guardian, abi.encodePacked(r, s, v), _ffi("sign", vm.toString(abi.encodePacked(d)))
+        );
         vm.warp(block.timestamp + 1 days);
         dqs.finalizeUnlock(account);
 

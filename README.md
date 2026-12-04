@@ -34,6 +34,7 @@ The ML-DSA signature covers the same 32-byte digest as the message (pure ML-DSA,
 | --- | --- |
 | `validateUserOp` (hybrid check + rotation) | ~1.24M |
 | Kernel v3.3 `handleOps`, one ETH transfer | ~1.49M |
+| Safe v1.4.1 + Safe7579 `handleOps`, one ETH transfer | ~1.53M |
 | Publishing one post-quantum key blob (once per key) | ~4.1M (per the verifier README) |
 
 ## Registering a post-quantum key
@@ -57,6 +58,26 @@ forge test -vv
 
 - `test/DQSValidator.t.sol`: 26 unit tests with real ML-DSA-44 signatures (noble) and the real verifier.
 - `test/KernelIntegration.t.sol`: DQS as the root validator of a ZeroDev Kernel v3.3 account through the canonical v0.7 EntryPoint.
+- `test/SafeIntegration.t.sol`: a Safe v1.4.1 enables Rhinestone's Safe7579 adapter (v1.0.0) and installs DQS, on a fork of Arbitrum Sepolia using the contracts deployed there. Set `ARB_SEPOLIA_RPC_URL`; skipped without it.
+
+## Deploying
+
+The CREATE2 deployer gives the same addresses on every chain:
+
+| Contract | Address |
+| --- | --- |
+| Keccak-f[1600] helper | `0xfc2912073e2427ee346c42ae87943De0E088BB99` |
+| MLDSA44Verifier | `0x89291D300fd137376920CCA2113F91e57c8A854d` |
+| DQSValidator | `0xCB6A570E5563371d925902B3F1D1ED71aa2BF105` |
+
+```bash
+forge script script/Deploy.s.sol --rpc-url $RPC_URL                       # dry run
+forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --private-key $PRIVATE_KEY
+# per key, after tools/register-key.mjs:
+PK_BLOB_HEX=... PK_BLOB_CODEHASH=... forge script script/DeployPkBlob.s.sol --rpc-url $RPC_URL [--broadcast ...]
+```
+
+Dry runs pass on Arbitrum Sepolia (about 15.9M gas) and Robinhood Chain testnet (about 15.7M gas). The addresses above change only if the code or compiler settings change (no source metadata is embedded).
 
 ## Pinned dependencies
 
@@ -68,9 +89,9 @@ forge test -vv
 
 ## Open items before a pilot
 
-- Safe through the ERC-7579 adapter (Safe7579): integration test still to write.
-- Deploy scripts for the Keccak helper, verifier, key blob and module; testnet deploy on Arbitrum Sepolia and Robinhood Chain testnet.
+- Testnet deploy on Arbitrum Sepolia and Robinhood Chain testnet, then a live user operation on each.
 - Check that ZeroDev's bundler accepts the ~1.3M verification gas and the validation storage access (ERC-7562).
 - Lockdown covers operations that go through DQS only. Accounts with other validators or session keys should not let them call DQS configuration, and need their own lock.
+- On-chain the module only refuses `nextSigner == current`; it cannot remember every retired key within ERC-7562 storage rules. The signing tool must never reuse a derivation index.
 - Vault: generate keys from a stored seed so they pass the complete registration check.
 - Audit (planned through the Arbitrum Security Program).

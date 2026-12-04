@@ -10,6 +10,10 @@ optimizer = true
 optimizer_runs = 10000
 # The pinned ML-DSA verifier is written for via-IR codegen.
 via_ir = true
+# No source-metadata hash in bytecode: CREATE2 addresses then depend on code only,
+# not on comments or formatting.
+bytecode_hash = "none"
+cbor_metadata = false
 # Tests sign with tools/mldsa.mjs (noble ML-DSA-44) through vm.ffi.
 ffi = true
 fs_permissions = [{ access = "read", path = "./lib/evm-ml-dsa-verifier/helpers" }]

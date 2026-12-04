@@ -267,9 +267,10 @@ contract DQSValidator is IERC7579Validator {
 
     /// @notice Digest both keys sign to start an unlock. Bound to the current unlock nonce.
     function unlockDigest(address account, address nextSigner, address newGuardian) public view returns (bytes32) {
-        return _typed(
-            keccak256(abi.encode(UNLOCK_TYPEHASH, account, _config[account].unlockNonce, nextSigner, newGuardian))
-        );
+        return
+            _typed(
+                keccak256(abi.encode(UNLOCK_TYPEHASH, account, _config[account].unlockNonce, nextSigner, newGuardian))
+            );
     }
 
     // ------------------------------------------------------------------- internal
