@@ -1,0 +1,6 @@
+forge-std/=lib/forge-std/src/
+mldsa/=lib/evm-ml-dsa-verifier/src/
+kernel/=lib/kernel/src/
+kernel-test/=lib/kernel/test/
+solady/=lib/kernel/lib/solady/src/
+ExcessivelySafeCall/=lib/kernel/lib/ExcessivelySafeCall/src/

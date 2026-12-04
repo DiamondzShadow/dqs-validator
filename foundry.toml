@@ -1,0 +1,18 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.30"
+# Prague (Pectra): live on Base, Arbitrum, Polygon and Robinhood Chain. The verifier
+# uses MCOPY and PUSH0 but no Osaka-only opcodes.
+evm_version = "prague"
+optimizer = true
+optimizer_runs = 10000
+# The pinned ML-DSA verifier is written for via-IR codegen.
+via_ir = true
+# Tests sign with tools/mldsa.mjs (noble ML-DSA-44) through vm.ffi.
+ffi = true
+fs_permissions = [{ access = "read", path = "./lib/evm-ml-dsa-verifier/helpers" }]
+
+[fmt]
+line_length = 120
