@@ -20,7 +20,10 @@ import {IMLDSAVerifier} from "./interfaces/IMLDSAVerifier.sol";
 ///
 ///         Quantum Lockdown: the account or its guardian can lock the validator. While
 ///         locked every user operation fails. Unlocking needs a fresh hybrid signature
-///         and then a waiting period; the guardian can cancel during that period.
+///         and then a waiting period; the guardian can cancel during that period, and a
+///         guardian change requested with the unlock only takes effect when it finalizes.
+///
+///         Retired ECDSA signers are recorded per account and can never be rotated back in.
 ///
 /// @dev    UNAUDITED. Depends on the Fireblocks Labs ML-DSA-44 verifier, which is
 ///         also unaudited research code. Not for production funds until audited.
@@ -65,12 +68,19 @@ contract DQSValidator is IERC7579Validator {
         address guardian; // may lock; zero = only the account can lock
         uint64 unlockNonce;
         bytes32 pkBlobCodehash; // pins the exact key blob validated off-chain
+        address pendingGuardian; // applied by finalizeUnlock, not before
+        bool guardianChangePending;
     }
 
     /// @notice Shared ML-DSA-44 verifier.
     IMLDSAVerifier public immutable VERIFIER;
 
     mapping(address account => Config) internal _config;
+
+    /// @dev Every ECDSA signer an account has retired; they can never come back.
+    ///      Keyed signer-first so the slot is keccak256(account || keccak256(signer || slot)),
+    ///      which ERC-7562 treats as storage associated with the account.
+    mapping(address signer => mapping(address account => bool)) internal _retired;
 
     // --------------------------------------------------------------------- events
 
@@ -81,6 +91,7 @@ contract DQSValidator is IERC7579Validator {
     event UnlockRequested(address indexed account, uint64 unlockAt);
     event Unlocked(address indexed account);
     event GuardianSet(address indexed account, address guardian);
+    event GuardianChangeQueued(address indexed account, address pendingGuardian);
     event UnlockDelaySet(address indexed account, uint64 unlockDelay);
     event PqKeySet(address indexed account, address pkBlob, bytes32 pkBlobCodehash);
 
@@ -112,6 +123,8 @@ contract DQSValidator is IERC7579Validator {
         (address signer, address pkBlob, bytes32 pkBlobCodehash, address guardian, uint64 unlockDelay) =
             abi.decode(data, (address, address, bytes32, address, uint64));
         if (signer == address(0)) revert ZeroSigner();
+        // Retired keys stay retired across uninstall / reinstall.
+        if (_retired[signer][msg.sender]) revert BadNextSigner();
         _checkPkBlob(pkBlob, pkBlobCodehash);
         _checkDelay(unlockDelay);
 
@@ -154,7 +167,7 @@ contract DQSValidator is IERC7579Validator {
 
         (address next, bytes memory ecdsaSig, bytes memory mldsaSig) =
             abi.decode(userOp.signature, (address, bytes, bytes));
-        if (next == address(0) || next == c.ecdsaSigner) return SIG_VALIDATION_FAILED;
+        if (!_freshSigner(account, c, next)) return SIG_VALIDATION_FAILED;
 
         bytes32 digest = approvalDigest(account, userOpHash, next);
         if (!_hybridOk(c, digest, ecdsaSig, mldsaSig)) return SIG_VALIDATION_FAILED;
@@ -180,13 +193,17 @@ contract DQSValidator is IERC7579Validator {
         }
         c.locked = true;
         c.unlockAt = 0;
+        // Cancelling also drops any queued guardian change.
+        c.guardianChangePending = false;
+        c.pendingGuardian = address(0);
         emit Locked(account, msg.sender);
     }
 
     /// @notice Start an unlock with a fresh hybrid signature over
     ///         unlockDigest(account, nextSigner, newGuardian). Anyone may relay it.
-    ///         Rotates the ECDSA signer, replaces the guardian (so a compromised guardian
-    ///         can be removed), and starts the waiting period.
+    ///         Rotates the ECDSA signer and starts the waiting period. A guardian change is
+    ///         only queued: the current guardian keeps the power to cancel (by calling lock)
+    ///         until finalizeUnlock applies the change.
     function requestUnlock(
         address account,
         address nextSigner,
@@ -197,7 +214,7 @@ contract DQSValidator is IERC7579Validator {
         Config storage c = _config[account];
         if (c.ecdsaSigner == address(0)) revert NotInitialized(account);
         if (!c.locked) revert NotLocked();
-        if (nextSigner == address(0) || nextSigner == c.ecdsaSigner) revert BadNextSigner();
+        if (!_freshSigner(account, c, nextSigner)) revert BadNextSigner();
 
         bytes32 digest = unlockDigest(account, nextSigner, newGuardian);
         if (!_hybridOk(c, digest, ecdsaSig, mldsaSig)) revert InvalidSignature();
@@ -205,8 +222,12 @@ contract DQSValidator is IERC7579Validator {
         c.unlockNonce += 1;
         _rotate(account, c, nextSigner);
         if (newGuardian != c.guardian) {
-            c.guardian = newGuardian;
-            emit GuardianSet(account, newGuardian);
+            c.pendingGuardian = newGuardian;
+            c.guardianChangePending = true;
+            emit GuardianChangeQueued(account, newGuardian);
+        } else {
+            c.pendingGuardian = address(0);
+            c.guardianChangePending = false;
         }
         uint64 at = uint64(block.timestamp) + c.unlockDelay;
         c.unlockAt = at;
@@ -220,6 +241,12 @@ contract DQSValidator is IERC7579Validator {
         if (c.unlockAt == 0 || block.timestamp < c.unlockAt) revert UnlockNotReady(c.unlockAt);
         c.locked = false;
         c.unlockAt = 0;
+        if (c.guardianChangePending) {
+            c.guardian = c.pendingGuardian;
+            c.pendingGuardian = address(0);
+            c.guardianChangePending = false;
+            emit GuardianSet(account, c.guardian);
+        }
         emit Unlocked(account);
     }
 
@@ -256,6 +283,11 @@ contract DQSValidator is IERC7579Validator {
         return _config[account];
     }
 
+    /// @notice True if `signer` has signed for `account` and was rotated out.
+    function isRetired(address account, address signer) external view returns (bool) {
+        return _retired[signer][account];
+    }
+
     function domainSeparator() public view returns (bytes32) {
         return keccak256(abi.encode(DOMAIN_TYPEHASH, NAME_HASH, VERSION_HASH, block.chainid, address(this)));
     }
@@ -281,8 +313,14 @@ contract DQSValidator is IERC7579Validator {
         if (c.locked) revert IsLocked();
     }
 
+    /// @dev A next signer must be non-zero, not the current signer, and never retired.
+    function _freshSigner(address account, Config storage c, address next) internal view returns (bool) {
+        return next != address(0) && next != c.ecdsaSigner && !_retired[next][account];
+    }
+
     function _rotate(address account, Config storage c, address next) internal {
         address previous = c.ecdsaSigner;
+        _retired[previous][account] = true;
         c.ecdsaSigner = next;
         emit SignerRotated(account, previous, next);
     }

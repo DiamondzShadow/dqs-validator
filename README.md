@@ -14,9 +14,10 @@ It runs on ZeroDev Kernel accounts today and is built to run on Safe through the
 | Piece | What it does |
 | --- | --- |
 | `validateUserOp` | Checks both signatures over `approvalDigest(account, userOpHash, nextSigner)` (EIP-712), then rotates the ECDSA signer to `nextSigner`. Rotation happens during validation, so it holds even if execution reverts. |
+| Retired keys | Every signer an account rotates out is recorded for that account and can never be rotated back in, including after uninstall and reinstall. The record is keyed signer-first, so its storage is associated with the account under ERC-7562. |
 | Signature format | `userOp.signature = abi.encode(address nextSigner, bytes ecdsaSig65, bytes mldsaSig2420)` |
 | ERC-1271 | Always refused. An off-chain ECDSA signature would reveal a key that can't be rotated out in a view call. |
-| Quantum Lockdown | `lock(account)` by the account or its guardian blocks every operation. `requestUnlock` needs a fresh hybrid signature, rotates the signer, can replace the guardian, and starts a 1-hour to 30-day wait. `finalizeUnlock` ends it. The guardian can cancel by locking again. |
+| Quantum Lockdown | `lock(account)` by the account or its guardian blocks every operation. `requestUnlock` needs a fresh hybrid signature, rotates the signer, and starts a 1-hour to 30-day wait. A guardian change requested with it is only queued: the current guardian can cancel by locking again until `finalizeUnlock` applies it. |
 | Post-quantum key | Stored as a prepared key blob contract and pinned by code hash at install, then re-checked on every use. |
 | Configuration | `setGuardian`, `setUnlockDelay` and `setPqKey` are callable only by the account itself, and not while locked. |
 
@@ -42,11 +43,12 @@ The ML-DSA signature covers the same 32-byte digest as the message (pure ML-DSA,
 The verifier can be forged against a degenerate key, and a simple proof of possession does not catch it (see `lib/evm-ml-dsa-verifier/docs/SAFETY.md` §3.1). Use the registration tool:
 
 ```bash
-node tools/register-key.mjs --seed <32-byte KeyGen seed>   # complete check, preferred
+node tools/register-key.mjs --seed-file seed.hex          # complete check, preferred (file must be chmod 600)
+<seed source> | node tools/register-key.mjs --seed-stdin    # same, seed piped in
 node tools/register-key.mjs --pk <1312-byte pk> --pk-only  # weaker fallback, for keys whose seed is gone
 ```
 
-It re-derives the key from its seed, checks length and degeneracy, builds the blob with the verifier's own `prepare.py`, and prints the code hash to pin at install. **Keep the KeyGen seed.** A vault that discards it, such as a key generated inside Cloud KMS, can only use the weaker fallback.
+The seed is never taken as a command-line argument, which would leak into shell history and process listings. The tool re-derives the key from its seed, checks length and degeneracy, builds the blob with the verifier's own `prepare.py`, and prints the code hash to pin at install. **Keep the KeyGen seed.** A vault that discards it, such as a key generated inside Cloud KMS, can only use the weaker fallback.
 
 ## Tests
 
@@ -68,7 +70,7 @@ The CREATE2 deployer gives the same addresses on every chain:
 | --- | --- |
 | Keccak-f[1600] helper | `0xfc2912073e2427ee346c42ae87943De0E088BB99` |
 | MLDSA44Verifier | `0x89291D300fd137376920CCA2113F91e57c8A854d` |
-| DQSValidator | `0xCB6A570E5563371d925902B3F1D1ED71aa2BF105` |
+| DQSValidator | `0xBBCb6DCf2c49Ee3c636efb0aC158Bc5598e18b4f` |
 
 ```bash
 forge script script/Deploy.s.sol --rpc-url $RPC_URL                       # dry run
@@ -92,6 +94,7 @@ Dry runs pass on Arbitrum Sepolia (about 15.9M gas) and Robinhood Chain testnet 
 - Testnet deploy on Arbitrum Sepolia and Robinhood Chain testnet, then a live user operation on each.
 - Check that ZeroDev's bundler accepts the ~1.3M verification gas and the validation storage access (ERC-7562).
 - Lockdown covers operations that go through DQS only. Accounts with other validators or session keys should not let them call DQS configuration, and need their own lock.
-- On-chain the module only refuses `nextSigner == current`; it cannot remember every retired key within ERC-7562 storage rules. The signing tool must never reuse a derivation index.
+- Retired keys are tracked per account. A key used by one account and then reused by a different account is not caught on-chain; the signing tool must never reuse a derivation index across accounts.
+- A guardian that keeps cancelling can hold an account locked. Pick a guardian the owner controls; on Safe, the owners can still remove the module through a normal Safe transaction.
 - Vault: generate keys from a stored seed so they pass the complete registration check.
 - Audit (planned through the Arbitrum Security Program).

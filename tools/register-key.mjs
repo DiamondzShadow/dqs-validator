@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Key registration check for DQSValidator (implements lib/evm-ml-dsa-verifier/docs/SAFETY.md §3.1).
 //
-//   node register-key.mjs --seed <xi hex32> [--pk <pk hex>]   preferred: KeyGen-seed binding (complete)
-//   node register-key.mjs --pk <pk hex> --pk-only             fallback: degeneracy floor only
+//   node register-key.mjs --seed-file <path> [--pk <pk hex>]   preferred: KeyGen-seed binding (complete)
+//   <seed source> | node register-key.mjs --seed-stdin [--pk <pk hex>]
+//   node register-key.mjs --pk <pk hex> --pk-only              fallback: degeneracy floor only
+//
+// The seed is never accepted as a command-line argument: argv shows up in shell history and
+// process listings. The seed file must be readable by its owner only (chmod 600).
 //
 // Prints JSON: { criterion, pk, tr, blob, blobCodehash }. Deploy `blob` as raw code, then
 // confirm on-chain EXTCODEHASH == blobCodehash before passing it to onInstall / setPqKey.
@@ -11,6 +15,7 @@ import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { shake256 } from '@noble/hashes/sha3.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +30,15 @@ const fail = (m) => { console.error('REJECTED: ' + m); process.exit(1); };
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
-const seedHex = opt('--seed');
+if (args.includes('--seed')) fail('--seed <hex> is not accepted; use --seed-file or --seed-stdin');
+let seedHex;
+if (args.includes('--seed-stdin')) {
+  seedHex = readFileSync(0, 'utf8').trim();
+} else if (opt('--seed-file')) {
+  const path = opt('--seed-file');
+  if ((statSync(path).mode & 0o077) !== 0) fail(`${path} is readable by others; chmod 600 it first`);
+  seedHex = readFileSync(path, 'utf8').trim();
+}
 const pkHex = opt('--pk');
 const pkOnly = args.includes('--pk-only');
 
@@ -47,7 +60,7 @@ if (seedHex) {
   if (pk.length !== PK_LEN) fail(`pk must be exactly ${PK_LEN} bytes, got ${pk.length}`); // (5)
   criterion = 'degeneracy-floor-only';
 } else {
-  fail('give --seed (preferred) or --pk with --pk-only');
+  fail('give --seed-file / --seed-stdin (preferred) or --pk with --pk-only');
 }
 
 // (2)(i) centered-lift floor, applied to every key as a hard minimum.

@@ -157,6 +157,30 @@ contract DQSValidatorTest is Test {
         assertEq(_validate(op, h), 1);
     }
 
+    function test_validate_retiredKeyCannotComeBack() public {
+        _install();
+        bytes32 h1 = keccak256("op-1");
+        assertEq(_validate(_signedOp(0, 1, h1), h1), 0);
+        assertTrue(dqs.isRetired(account, _addr(0)));
+        // Key 1 signs a valid op but tries to rotate back to the exposed key 0.
+        bytes32 h2 = keccak256("op-2");
+        assertEq(_validate(_signedOp(1, 0, h2), h2), 1);
+        assertEq(dqs.getConfig(account).ecdsaSigner, _addr(1));
+    }
+
+    function test_install_rejectsRetiredSignerAfterReinstall() public {
+        _install();
+        bytes32 h = keccak256("op");
+        assertEq(_validate(_signedOp(0, 1, h), h), 0);
+        vm.startPrank(account);
+        dqs.onUninstall("");
+        vm.expectRevert(DQSValidator.BadNextSigner.selector);
+        dqs.onInstall(abi.encode(_addr(0), pkBlob, pkHash, guardian, DELAY));
+        dqs.onInstall(abi.encode(_addr(5), pkBlob, pkHash, guardian, DELAY));
+        vm.stopPrank();
+        assertEq(dqs.getConfig(account).ecdsaSigner, _addr(5));
+    }
+
     function test_validate_failsWithWrongEcdsaKey() public {
         _install();
         bytes32 h = keccak256("op");
@@ -274,24 +298,61 @@ contract DQSValidatorTest is Test {
 
         DQSValidator.Config memory c = dqs.getConfig(account);
         assertEq(c.ecdsaSigner, _addr(1), "rotated");
-        assertEq(c.guardian, newGuardian, "guardian replaced");
+        assertEq(c.guardian, guardian, "guardian unchanged until finalize");
+        assertEq(c.pendingGuardian, newGuardian);
+        assertTrue(c.guardianChangePending);
         assertEq(c.unlockAt, uint64(block.timestamp) + DELAY);
         assertTrue(c.locked);
 
         vm.expectRevert(abi.encodeWithSelector(DQSValidator.UnlockNotReady.selector, c.unlockAt));
         dqs.finalizeUnlock(account);
 
-        // Old guardian lost its power the moment the unlock was requested.
-        vm.prank(guardian);
+        // The queued guardian has no power yet.
+        vm.prank(newGuardian);
         vm.expectRevert(DQSValidator.NotAuthorized.selector);
         dqs.lock(account);
 
         vm.warp(block.timestamp + DELAY);
         dqs.finalizeUnlock(account);
-        assertFalse(dqs.getConfig(account).locked);
+        c = dqs.getConfig(account);
+        assertFalse(c.locked);
+        assertEq(c.guardian, newGuardian, "guardian change applied at finalize");
+        assertFalse(c.guardianChangePending);
 
         bytes32 h = keccak256("op");
         assertEq(_validate(_signedOp(1, 2, h), h), 0);
+    }
+
+    function test_unlock_oldGuardianCancelsGuardianChange() public {
+        _install();
+        vm.prank(account);
+        dqs.lock(account);
+        address attackerGuardian = makeAddr("attackerGuardian");
+        bytes32 d = dqs.unlockDigest(account, _addr(1), attackerGuardian);
+        dqs.requestUnlock(account, _addr(1), attackerGuardian, _ecdsaSign(0, d), _pqSign(PQ_SEED, d));
+
+        // Current guardian can still cancel during the waiting period.
+        vm.prank(guardian);
+        dqs.lock(account);
+        DQSValidator.Config memory c = dqs.getConfig(account);
+        assertEq(c.guardian, guardian);
+        assertFalse(c.guardianChangePending);
+        assertEq(c.pendingGuardian, address(0));
+        assertEq(c.unlockAt, 0);
+        vm.warp(block.timestamp + DELAY);
+        vm.expectRevert(abi.encodeWithSelector(DQSValidator.UnlockNotReady.selector, uint64(0)));
+        dqs.finalizeUnlock(account);
+    }
+
+    function test_unlock_rejectsRetiredNextSigner() public {
+        _install();
+        bytes32 h = keccak256("op");
+        assertEq(_validate(_signedOp(0, 1, h), h), 0); // key 0 retired
+        vm.prank(guardian);
+        dqs.lock(account);
+        bytes32 d = dqs.unlockDigest(account, _addr(0), guardian);
+        vm.expectRevert(DQSValidator.BadNextSigner.selector);
+        dqs.requestUnlock(account, _addr(0), guardian, _ecdsaSign(1, d), _pqSign(PQ_SEED, d));
     }
 
     function test_unlock_guardianCancels() public {

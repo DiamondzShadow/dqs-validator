@@ -5,7 +5,7 @@ pragma solidity ^0.8.25;
 // address is the same on every chain), and checks its code hash against the value that
 // tools/register-key.mjs printed after validating the key.
 //
-//   node tools/register-key.mjs --seed <xi> > key.json      # offline, never commit
+//   node tools/register-key.mjs --seed-file seed.hex > key.json   # offline, chmod 600, never commit
 //   PK_BLOB_HEX=$(jq -r .blob key.json) PK_BLOB_CODEHASH=$(jq -r .blobCodehash key.json) \
 //     forge script script/DeployPkBlob.s.sol --rpc-url $RPC_URL [--broadcast --private-key $PRIVATE_KEY]
 //
